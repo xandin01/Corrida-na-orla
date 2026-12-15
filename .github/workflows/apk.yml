@@ -95,9 +95,9 @@ jobs:
           name: corrida-na-orla-apk
           path: corrida-na-orla.apk
           if-no-files-found: error
-      # so publica quando uma etiqueta de versao (v1.0, v1.1...) e enviada
+      # so publica quando o dono toca em Run workflow
       - name: Publicar em Releases
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" corrida-na-orla.apk --repo "$GITHUB_REPOSITORY" --title "Corrida na Orla 3D $GITHUB_REF_NAME" --notes "Jogo de corrida 3D para Android 8 ou mais novo. Baixe o arquivo corrida-na-orla.apk e toque nele para instalar. Desenvolvido por xandin."
+        run: gh release create "v1.$GITHUB_RUN_NUMBER" corrida-na-orla.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Corrida na Orla 3D v1.$GITHUB_RUN_NUMBER" --notes "Jogo de corrida 3D para Android 8 ou mais novo. Baixe o arquivo corrida-na-orla.apk e toque nele para instalar. Desenvolvido por xandin."
