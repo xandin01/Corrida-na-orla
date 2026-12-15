@@ -1,0 +1,97 @@
+# Monta o APK do jogo. Precisa de um arquivo .html do jogo na raiz do repositorio.
+name: Montar APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar
+        run: |
+          set -euo pipefail
+          JOGO=$(ls *.html | head -1)
+          mkdir -p p/assets p/res/mipmap-anydpi-v26 p/res/drawable p/res/values p/src p/gen p/cls p/dex
+          cp "$JOGO" p/assets/index.html
+          cd p
+          echo '<resources><color name="fundo">#5FB556</color></resources>' > res/values/cores.xml
+          cat > AndroidManifest.xml <<'FIM'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="br.xandin.corridanaorla">
+            <uses-permission android:name="android.permission.VIBRATE"/>
+            <application android:label="Corrida na Orla 3D" android:icon="@mipmap/icone" android:hardwareAccelerated="true" android:allowBackup="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+              <activity android:name=".Main" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density" android:windowSoftInputMode="adjustResize">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          FIM
+          cat > src/Main.java <<'FIM'
+          package br.xandin.corridanaorla;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          public class Main extends Activity {
+            private WebView w;
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+              w = new WebView(this);
+              WebSettings s = w.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setMediaPlaybackRequiresUserGesture(false);
+              s.setTextZoom(100);
+              w.setBackgroundColor(0xFF10243A);
+              setContentView(w);
+              w.loadUrl("file:///android_asset/index.html");
+            }
+            @Override public void onWindowFocusChanged(boolean f) {
+              super.onWindowFocusChanged(f);
+              if (f) getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            }
+            @Override protected void onPause() { super.onPause(); w.onPause(); }
+            @Override protected void onResume() { super.onResume(); w.onResume(); }
+            @Override protected void onDestroy() { w.destroy(); super.onDestroy(); }
+          }
+          FIM
+          cat > res/mipmap-anydpi-v26/icone.xml <<'FIM'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/fundo"/><foreground android:drawable="@drawable/carro"/></adaptive-icon>
+          FIM
+          cat > res/drawable/carro.xml <<'FIM'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#4D5866" android:pathData="M40,0L68,0L96,108L12,108z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M52.500,0L55.500,0L56,16L52,16zM51.500,24L56.500,24L57,34L51,34z"/>
+            <path android:fillColor="#17191E" android:pathData="M31,66h10v14h-10zM67,66h10v14h-10z"/>
+            <path android:fillColor="#E02B2B" android:pathData="M39,40L69,40L73,54L78,58L78,74L30,74L30,58L35,54z"/>
+            <path android:fillColor="#1B3448" android:pathData="M41,44L67,44L70,55L38,55z"/>
+            <path android:fillColor="#FFD23F" android:pathData="M32,61h11v5h-11zM65,61h11v5h-11z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M47,66h14v5h-14z"/>
+          </vector>
+          FIM
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | grep -E '/[0-9.]+$' | sort -V | tail -1)
+          JAR=$(ls -d "$ANDROID_HOME"/platforms/android-* | grep -E 'android-[0-9]+$' | sort -V | tail -1)/android.jar
+          "$BT/aapt2" compile --dir res -o res.zip
+          "$BT/aapt2" link -o base.apk -I "$JAR" --manifest AndroidManifest.xml --java gen -A assets --min-sdk-version 26 --target-sdk-version 34 --version-code "$GITHUB_RUN_NUMBER" --version-name "1.$GITHUB_RUN_NUMBER" res.zip
+          javac --release 8 -cp "$JAR" -d cls src/Main.java
+          "$BT/d8" --lib "$JAR" --min-api 26 --output dex $(find cls -name '*.class')
+          zip -qj base.apk dex/classes.dex
+          "$BT/zipalign" -p 4 base.apk alinhado.apk
+          # chave so de teste; a Play Store exige uma chave propria e secreta
+          echo "MIID/gIBAzCCA6gGCSqGSIb3DQEHAaCCA5kEggOVMIIDkTCCASgGCSqGSIb3DQEHAaCCARkEggEVMIIBETCCAQ0GCyqGSIb3DQEMCgECoIG9MIG6MGYGCSqGSIb3DQEFDTBZMDgGCSqGSIb3DQEFDDArBBQUABFknX+x/Nd9dKmkG5xYPJgtfwICJxACASAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEEN0lrjWWzJC+g6ZNoE/cg5sEUD4HEIiNmAmzxY/UYjBKaLaCUZcAXzocHEWbwG7I+kZZjn86ZSV2QnsbD98XDWkQ1BFF3Q6r81wXk1DPhRiLA+4LWhmzVJKmhBxkybmQcItUMT4wGQYJKoZIhvcNAQkUMQweCgB0AGUAcwB0AGUwIQYJKoZIhvcNAQkVMRQEElRpbWUgMTc5NzM1MTkyMjg1ODCCAmEGCSqGSIb3DQEHBqCCAlIwggJOAgEAMIICRwYJKoZIhvcNAQcBMGYGCSqGSIb3DQEFDTBZMDgGCSqGSIb3DQEFDDArBBRVTSayb3yCYwR9vwuSsBrAg1AoowICJxACASAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEEOKdx0GhHeQNCc+ZBMWocAiAggHQYENgf/61dzh7tL9mvh4y2frPaXm+kijUrOxw0GU6JfCFaa0YhE9EEeGSaL6SNOTeYiFjQzYK08KU7CQ8uvjcSCPF9Q1Weq69heCicjNcRJT63RtFcQ5ui2uvrvv3AQyWlp5iGnRrCH8QKPREqNLa97HIz87HFrHF3yjUu6LMCFgrePuzVv5C5n+Lvv8sWAD9vOH8A2wC7SeAS+KRdTN8IxemHrKhTS1ycmINGOFABXWLm/uYrin0IqXM8bvQlrHis/nfZ0E8B3QMnHfoao/lSHHoX+6cVSpdfxbaoT167I0B4GjW24238WIs1JPtUhrolrKHvgXecvBNODG8LsImqY/knoZyMU8cSCNhiTNSUkKoeSpnVLGEHikd4OSzKvltUrTAQfiwavqr9E5aRbc7uxJ/1x0wNzly9vAoHV9rUsKFCoMAyHg9Aga0lE+9pz4A37khvwP2dyWG9ub8YgViGZQrFTow//N4oa7JFUwHMGfe1BD9Nr1mKyfKiofmrUDHcXD6d59nLT3Sc0ACdaEMTLegQZtZZGS1ZbXhRfIz0K7Cj8t1SltNzgeDAW69BvWJYtJbg7bJIx0lWfglt85PaJXAcK2kzUtK1UMphS9Ls60wTTAxMA0GCWCGSAFlAwQCAQUABCDBSV/rC3lD68dw91mi8HYnGJfVPqGTBLPkZ9Qed25azwQUEdgxxC67Xr/h9DhBYXepkMSWk4UCAicQ" | base64 -d > chave.p12
+          "$BT/apksigner" sign --ks chave.p12 --ks-type PKCS12 --ks-pass pass:corrida123 --ks-key-alias teste --out ../corrida-na-orla.apk alinhado.apk
+          "$BT/apksigner" verify ../corrida-na-orla.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corrida-na-orla-apk
+          path: corrida-na-orla.apk
+          if-no-files-found: error
